@@ -65,7 +65,7 @@ following operations:
 * `update MAP KEY VALUE MERGE-FN` : returns a new map that contains the given association. If the key was already in the map, `(MERGE-FN VALUE OLD-VALUE)` gives the new value.
 * `generate MAP P F G SEED` : starting from `SEED`, adds the association `(F SEED)`, a (key . value) pair, to the map and continues with `(G SEED)`, until `(P SEED)` is true. Returns the new map.
 * `delete MAP KEY` : returns a pair `(ASSOCIATION . NEW-MAP)`, where `ASSOCIATION` is the deleted (key . value) pair and `NEW-MAP` no longer contains it. If the key is not in the map, an error is signalled.
-* `for-each-assoc MAP PROC` : applies `PROC` to each (key . value) association of the map, in the trie's own layout order. This order is unspecified relative to the keys' values, but deterministic for a given final set of associations: two maps with the same associations traverse in the same order regardless of how they were built. Does nothing on an empty map.
+* `for-each-assoc MAP PROC` : applies `PROC` to each (key . value) association of the map, in the trie's own layout order. This order is unspecified relative to the keys' values, but deterministic for a given final set of associations: two maps with the same associations and key-hash procedure traverse in the same order regardless of the order in which they were constructed, except that keys whose 32-bit hashes are fully equal are visited in an order that depends on how they were inserted. Does nothing on an empty map.
 * `gen-assoc MAP` : returns a generator, a procedure of no arguments, that returns the (key . value) associations of the map in the same order as `for-each-assoc`, and then an end-of-file object.
 * `map-key-hash MAP` : returns the key-hash procedure the map was created with.
 * `map-key-equal MAP` : returns the key-equal procedure the map was created with.
@@ -90,4 +90,4 @@ map uses the key-hash/key-equal of `M1`. Neither input is modified.
 ### Checking a map
 
 * `champ-tree-map-valid? MAP` : returns `#t` if the trie of `MAP` satisfies every CHAMP structural invariant (bitmap/array consistency, hash-chunk correctness along every path, canonical form, no duplicate keys). It is intended for testing.
-* `champ-tree-map-equal? M1 M2` : returns `#t` if `M1` and `M2` have the same set of (key . value) associations (values compared with `equal?`). When both maps share the same key-hash/key-equal procedures, this uses CHAMP's canonical form for an efficient structural comparison; otherwise it falls back to a linear check.
+* `champ-tree-map-equal? M1 M2` : returns `#t` if `M1` and `M2` have the same set of (key . value) associations (values compared with `equal?`). When both maps share the same key-hash/key-equal procedures, this uses CHAMP's canonical form for an efficient structural comparison, treating keys with fully equal hashes as a set; otherwise it falls back to a linear check.

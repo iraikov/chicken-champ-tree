@@ -367,11 +367,6 @@
 		      (else #f)))))))))
 
 
-(define (find-ref key-hash key-equal root key)
-  (let ((item (find-assoc key-hash key-equal root key)))
-    (and item (cdr item))))
-
-
 ;; Deletes an association by key. Returns #f if not found, otherwise
 ;; (deleted-item . new-root), where new-root reflects the deletion.
 ;; Deletion is local to the root-to-leaf path: a child that collapses
@@ -607,13 +602,19 @@
        (or (find-assoc key-hash key-equal root key)
 	   (apply-default-clause 'get key (list default-clause))))
 
+      ;; The value is taken from the found (key . value) pair, so
+      ;; that a stored #f value is told apart from a missing key.
       ((get-value self key)
-       (or (find-ref key-hash key-equal root key)
-	   (apply-default-clause 'get-value key '())))
+       (let ((item (find-assoc key-hash key-equal root key)))
+	 (if item
+	     (cdr item)
+	     (apply-default-clause 'get-value key '()))))
 
       ((get-value/default self key default-clause)
-       (or (find-ref key-hash key-equal root key)
-	   (apply-default-clause 'get-value key (list default-clause))))
+       (let ((item (find-assoc key-hash key-equal root key)))
+	 (if item
+	     (cdr item)
+	     (apply-default-clause 'get-value key (list default-clause)))))
 
       ((generate self p f g seed)
        (let recur ((new-root root) (seed seed))
@@ -733,14 +734,59 @@
 ;;
 ;; Structural map equality: #t iff M1 and M2 have the same set of
 ;; (key . value) associations. When both maps share the same
-;; key-hash/key-equal procedures, root equality decides it directly,
-;; since CHAMP's canonical form gives equal contents equal shape;
+;; key-hash/key-equal procedures, the two tries are compared node by
+;; node, since CHAMP's canonical form gives equal contents equal shape;
 ;; otherwise falls back to a linear check via GET.
+;;
+;; The canonical form fixes the bitmaps and the order of every
+;; bitmap-node's array, but not the order of the entries inside a
+;; collision-node, which follows insertion order. node-equal? therefore
+;; compares bitmap-nodes slot by slot and collision-nodes as sets.
+;; Keys are compared with KEY-EQUAL and values with equal?.
+
+(define (node-equal? key-equal n1 n2)
+  (cond
+   ((or (not n1) (not n2))
+    (and (not n1) (not n2)))
+   ((assoc-pair? n1)
+    (and (assoc-pair? n2)
+	 (key-equal (car n1) (car n2))
+	 (equal? (cdr n1) (cdr n2))))
+   ((collision-node? n1)
+    (and (collision-node? n2)
+	 (fx= (collision-node-hash n1) (collision-node-hash n2))
+	 (let ((e1 (collision-node-entries n1)) (e2 (collision-node-entries n2)))
+	   ;; keys are distinct within each node, so equal lengths and
+	   ;; every entry of E1 found in E2 make the two sets equal
+	   (and (fx= (length e1) (length e2))
+		(every (lambda (kv)
+			 (let ((match (assoc (car kv) e2 key-equal)))
+			   (and match (equal? (cdr match) (cdr kv)))))
+		       e1)))))
+   ((bitmap-node? n1)
+    (and (bitmap-node? n2)
+	 (fx= (bitmap-node-datamap n1) (bitmap-node-datamap n2))
+	 (fx= (bitmap-node-nodemap n1) (bitmap-node-nodemap n2))
+	 (let* ((a1 (bitmap-node-array n1))
+		(a2 (bitmap-node-array n2))
+		(n  (vector-length a1))
+		(ndata2 (fx* 2 (popcount32 (bitmap-node-datamap n1)))))
+	   (let loop ((i 0))
+	     (cond
+	      ((fx= i n) #t)
+	      ((fx< i ndata2)
+	       (and (key-equal (vector-ref a1 i) (vector-ref a2 i))
+		    (equal? (vector-ref a1 (fx+ i 1)) (vector-ref a2 (fx+ i 1)))
+		    (loop (fx+ i 2))))
+	      (else
+	       (and (node-equal? key-equal (vector-ref a1 i) (vector-ref a2 i))
+		    (loop (fx+ i 1)))))))))
+   (else #f)))
 
 (define (champ-tree-map-equal? m1 m2)
   (if (and (eq? (map-key-hash m1) (map-key-hash m2))
 	   (eq? (map-key-equal m1) (map-key-equal m2)))
-      (equal? (map-root m1) (map-root m2))
+      (node-equal? (map-key-equal m1) (map-root m1) (map-root m2))
       (and (fx= (size m1) (size m2))
 	   (let ((ok #t))
 	     (for-each-assoc m1

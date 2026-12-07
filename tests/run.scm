@@ -162,7 +162,31 @@
     ;; identical from the outside, i.e. all operations agree.
     (let* ((a (put (put (put (new-map) 1 'a) 2 'b) 3 'c))
 	   (b (cdr (delete (put (put (put (put (new-map) 9 'z) 1 'a) 2 'b) 3 'c) 9))))
-      (test-assert "two different build/delete histories, same contents, equal" (champ-tree-map-equal? a b))))
+      (test-assert "two different build/delete histories, same contents, equal" (champ-tree-map-equal? a b)))
+    ;; entries that share a full hash sit in a collision-node in
+    ;; insertion order, which must not affect equality
+    (let* ((m0 (champ-tree-map (lambda (k) 0) eqv?))
+	   (a (put (put (put m0 1 'a) 2 'b) 3 'c))
+	   (b (put (put (put m0 3 'c) 1 'a) 2 'b)))
+      (test-assert "colliding keys, different insertion orders, equal" (champ-tree-map-equal? a b))
+      (test-assert "colliding keys, different value, not equal"
+		   (not (champ-tree-map-equal? a (put b 2 'z))))
+      (test-assert "colliding keys, extra key, not equal"
+		   (not (champ-tree-map-equal? a (put b 4 'd)))))
+    (let* ((m0 (champ-tree-map (lambda (k) (modulo k 4)) eqv?))
+	   (keys (iota 12 0))
+	   (a (fold (lambda (k m) (put m k k)) m0 keys))
+	   (b (fold (lambda (k m) (put m k k)) m0 (reverse keys))))
+      (test-assert "collision-nodes below bitmap-nodes, different insertion orders, equal"
+		   (champ-tree-map-equal? a b))))
+
+  (test-group "#f as a stored value"
+    (let ((m (put (put (new-map) 'x #f) 'y 1)))
+      (test "get returns the pair" '(x . #f) (get m 'x))
+      (test "get-value returns #f" #f (get-value m 'x))
+      (test "get-value/default returns the stored #f, not the default" #f (get-value/default m 'x 'missing))
+      (test "get-value/default still returns the default for a missing key" 'missing (get-value/default m 'z 'missing))
+      (test-error "get-value still signals an error for a missing key" (get-value m 'z))))
 
   (test-group "node-collapse on delete (canonicalization)"
     ;; with a collision-heavy hash, deleting one of two collision-node
